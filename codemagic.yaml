@@ -88,12 +88,23 @@ workflows:
           mkdir -p cm_logs
           bundle _"$BUNDLER_VER"_ exec fastlane build_iAPS 2>&1 | mask | tee cm_logs/build.log
 
+      # fastlane 2.236.1 (version figée par le Gemfile d'iAPS) déclare l'envoi en
+      # échec dès qu'altool écrit une ligne « ERROR » anodine, même quand altool
+      # confirme « UPLOAD SUCCEEDED » (corrigé dans fastlane 2.240). On se fie
+      # donc à altool.
       - name: Fastlane upload to TestFlight
         script: |
           set -o pipefail
           mask() { sed -u -E 's|Basic [A-Za-z0-9+/=]+|Basic [masqué]|g'; }
           mkdir -p cm_logs
-          bundle _"$BUNDLER_VER"_ exec fastlane release 2>&1 | mask | tee cm_logs/release.log
+          if bundle _"$BUNDLER_VER"_ exec fastlane release 2>&1 | mask | tee cm_logs/release.log; then
+            exit 0
+          fi
+          if grep -q "UPLOAD SUCCEEDED with no errors" cm_logs/release.log; then
+            echo "fastlane signale un échec mais altool confirme l'envoi : build livré à App Store Connect."
+            exit 0
+          fi
+          exit 1
 
     artifacts:
       - artifacts/*.ipa
