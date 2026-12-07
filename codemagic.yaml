@@ -53,22 +53,23 @@ workflows:
       # Équivalent du job « Check certificates » de GitHub (ENABLE_NUKE_CERTS=true
       # sur le dépôt) : si le certificat de distribution est expiré ou absent,
       # on le révoque (nuke) puis on en recrée un avec les profils, via match.
+      # Les journaux sont copiés dans cm_logs/ (artefacts) ; match en mode verbose
+      # y écrit l'en-tête d'auth git qui contient GH_PAT : mask() le retire.
       - name: Certificats de distribution
         script: |
-          set -e
-          set -o pipefail
+          set -eo pipefail
+          mask() { sed -u -E 's|Basic [A-Za-z0-9+/=]+|Basic [masqué]|g'; }
           mkdir -p cm_logs
-          # match en mode verbose affiche l'en-tête d'auth git (GH_PAT) : on le masque
-          exec > >(sed -u -E 's/(Authorization: Basic )[A-Za-z0-9+\/=]+/[masqué]/g' | tee -a cm_logs/certificats.log) 2>&1
+          exec > >(mask | tee -a cm_logs/certificats.log) 2>&1
           bundle _"$BUNDLER_VER"_ exec fastlane check_and_renew_certificates
           NEED=$(cat fastlane/new_certificate_needed.txt)
           # Apple ne liste plus les certificats expirés : on teste aussi celui
           # stocké dans Match-Secrets (match en lecture seule).
           if [ "$NEED" != "true" ]; then
-            if ! bundle _"$BUNDLER_VER"_ exec fastlane validate_secrets 2>&1 | sed -u -E 's/(Authorization: Basic )[A-Za-z0-9+\/=]+/[masqué]/g' > cm_logs/validate.log; then
+            if ! bundle _"$BUNDLER_VER"_ exec fastlane validate_secrets 2>&1 | mask > cm_logs/validate.log; then
               # Certificat expiré, ou absent de Match-Secrets après un nuke interrompu
               echo "Certificat de Match-Secrets invalide ou absent :"
-              grep -E "\[!\]" cm_logs/validate.log || true
+              grep -F "[!]" cm_logs/validate.log || true
               NEED=true
             fi
           fi
@@ -82,15 +83,17 @@ workflows:
 
       - name: Fastlane Build & Archive
         script: |
-          mkdir -p cm_logs
           set -o pipefail
-          bundle _"$BUNDLER_VER"_ exec fastlane build_iAPS 2>&1 | sed -u -E 's/(Authorization: Basic )[A-Za-z0-9+\/=]+/[masqué]/g' | tee cm_logs/build.log
+          mask() { sed -u -E 's|Basic [A-Za-z0-9+/=]+|Basic [masqué]|g'; }
+          mkdir -p cm_logs
+          bundle _"$BUNDLER_VER"_ exec fastlane build_iAPS 2>&1 | mask | tee cm_logs/build.log
 
       - name: Fastlane upload to TestFlight
         script: |
-          mkdir -p cm_logs
           set -o pipefail
-          bundle _"$BUNDLER_VER"_ exec fastlane release 2>&1 | sed -u -E 's/(Authorization: Basic )[A-Za-z0-9+\/=]+/[masqué]/g' | tee cm_logs/release.log
+          mask() { sed -u -E 's|Basic [A-Za-z0-9+/=]+|Basic [masqué]|g'; }
+          mkdir -p cm_logs
+          bundle _"$BUNDLER_VER"_ exec fastlane release 2>&1 | mask | tee cm_logs/release.log
 
     artifacts:
       - artifacts/*.ipa
