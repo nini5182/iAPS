@@ -1,0 +1,62 @@
+# Build iAPS sur Codemagic (alternative aux runners GitHub xcode-27).
+# Reprend les étapes « Build » de .github/workflows/build_iAPS.yml :
+# même Fastfile, mêmes lanes (build_iAPS puis release), mêmes secrets.
+#
+# Prérequis dans l'interface Codemagic :
+#   - le dépôt nini5182/iAPS ajouté comme application ;
+#   - un groupe de variables d'environnement nommé « iaps » contenant
+#     (toutes marquées « Secret ») : TEAMID, GH_PAT, FASTLANE_KEY_ID,
+#     FASTLANE_ISSUER_ID, FASTLANE_KEY (contenu complet du .p8, sur plusieurs
+#     lignes), MATCH_PASSWORD, et APP_IDENTIFIER seulement si tu l'avais
+#     défini sur GitHub.
+
+workflows:
+  iaps-testflight:
+    name: iAPS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - iaps
+      vars:
+        CI: "true"
+        GITHUB_REPOSITORY_OWNER: nini5182
+        BUNDLER_VER: 2.7.2
+    scripts:
+      - name: Vérifier la version de Xcode (27.1 minimum)
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          VERSION=$(xcodebuild -version | awk '/^Xcode / {print $2}')
+          MAJOR=${VERSION%%.*}
+          REST=${VERSION#*.}
+          MINOR=${REST%%.*}
+          if [ "$MAJOR" -lt 27 ] || { [ "$MAJOR" -eq 27 ] && [ "$MINOR" -lt 1 ]; }; then
+            echo "Xcode 27.1 ou plus requis, trouvé $VERSION"
+            exit 1
+          fi
+
+      - name: Sous-modules
+        script: git submodule update --init --recursive
+
+      - name: Variables attendues par le Fastfile
+        script: |
+          # Le Fastfile construit les chemins à partir de GITHUB_WORKSPACE
+          echo "GITHUB_WORKSPACE=$CM_BUILD_DIR" >> "$CM_ENV"
+
+      - name: Bundler et dépendances
+        script: |
+          gem install bundler -v "$BUNDLER_VER"
+          bundle _"$BUNDLER_VER"_ install
+
+      - name: Fastlane Build & Archive
+        script: bundle _"$BUNDLER_VER"_ exec fastlane build_iAPS
+
+      - name: Fastlane upload to TestFlight
+        script: bundle _"$BUNDLER_VER"_ exec fastlane release
+
+    artifacts:
+      - artifacts/*.ipa
+      - artifacts/*.dSYM.zip
+      - buildlog/**
