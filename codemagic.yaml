@@ -50,6 +50,21 @@ workflows:
           gem install bundler -v "$BUNDLER_VER"
           bundle _"$BUNDLER_VER"_ install
 
+      # Équivalent du job « Check certificates » de GitHub (ENABLE_NUKE_CERTS=true
+      # sur le dépôt) : si le certificat de distribution est expiré ou absent,
+      # on le révoque (nuke) puis on en recrée un avec les profils, via match.
+      - name: Certificats de distribution
+        script: |
+          set -e
+          bundle _"$BUNDLER_VER"_ exec fastlane check_and_renew_certificates
+          if [ "$(cat fastlane/new_certificate_needed.txt)" = "true" ]; then
+            echo "Certificat expiré ou absent : renouvellement"
+            bundle _"$BUNDLER_VER"_ exec fastlane nuke_certs
+            bundle _"$BUNDLER_VER"_ exec fastlane certs
+          else
+            echo "Certificat valide"
+          fi
+
       - name: Fastlane Build & Archive
         script: bundle _"$BUNDLER_VER"_ exec fastlane build_iAPS
 
