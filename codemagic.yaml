@@ -57,7 +57,21 @@ workflows:
         script: |
           set -e
           bundle _"$BUNDLER_VER"_ exec fastlane check_and_renew_certificates
-          if [ "$(cat fastlane/new_certificate_needed.txt)" = "true" ]; then
+          NEED=$(cat fastlane/new_certificate_needed.txt)
+          # Apple ne liste plus les certificats expirés : on teste aussi celui
+          # stocké dans Match-Secrets (match en lecture seule).
+          if [ "$NEED" != "true" ]; then
+            if ! bundle _"$BUNDLER_VER"_ exec fastlane validate_secrets > /tmp/validate.log 2>&1; then
+              if grep -q "is not valid" /tmp/validate.log; then
+                echo "Certificat de Match-Secrets invalide"
+                NEED=true
+              else
+                cat /tmp/validate.log
+                exit 1
+              fi
+            fi
+          fi
+          if [ "$NEED" = "true" ]; then
             echo "Certificat expiré ou absent : renouvellement"
             bundle _"$BUNDLER_VER"_ exec fastlane nuke_certs
             bundle _"$BUNDLER_VER"_ exec fastlane certs
